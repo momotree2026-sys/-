@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>キャラ判別アプリ</title>
+<style>
+  body { font-family: sans-serif; background: #f0f2f5; margin: 0; padding: 15px; color: #333; }
+  .card { background: white; border-radius: 12px; padding: 20px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); margin-bottom: 20px; }
+  h1 { font-size: 1.5rem; margin-top: 0; text-align: center; color: #1a73e8; }
+  textarea { width: 100%; height: 80px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 6px; padding: 8px; font-size: 14px; resize: none; }
+  input[type="file"] { margin: 10px 0; display: block; }
+  button { width: 100%; background: #1a73e8; color: white; border: none; padding: 12px; border-radius: 6px; font-size: 16px; font-weight: bold; cursor: pointer; }
+  button:active { background: #1557b0; }
+  #preview { max-width: 150px; display: none; margin: 10px auto; border-radius: 6px; }
+  .candidate { background: #e8f0fe; border: 1px solid #d2e3fc; padding: 12px; margin: 8px 0; border-radius: 6px; cursor: pointer; transition: 0.2s; }
+  .candidate:active { background: #d2e3fc; }
+  .candidate-title { font-weight: bold; font-size: 16px; color: #1967d2; }
+  .result-box { background: #fff; border-left: 5px solid #34a853; padding: 15px; display: none; }
+  .loader { text-align: center; display: none; margin: 10px 0; color: #666; }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <h1>キャラクター判別検索</h1>
+  
+  <!-- ①画像または特徴の入力 -->
+  <textarea id="featureInput" placeholder="キャラクターの特徴を入力してください (例: ピンク色、丸い、何でも吸い込む)"></textarea>
+  
+  <label style="font-size: 12px; color: #666; margin-top: 10px; display: block;">または画像をアップロード:</label>
+  <input type="file" id="imageInput" accept="image/*" onchange="previewImage(event)">
+  <img id="preview">
+
+  <!-- ②検索ボタン -->
+  <button onclick="searchCharacter()">キャラクターを検索する</button>
+</div>
+
+<div class="loader" id="loader">Web上の情報を探索中...</div>
+
+<!-- ③候補キャラクターの表示エリア -->
+<div class="card" id="candidatesArea" style="display: none;">
+  <h3>合致する候補キャラクター</h3>
+  <div id="candidatesList"></div>
+</div>
+
+<!-- ④選択されたキャラクターの詳細情報表示 -->
+<div class="card result-box" id="resultArea">
+  <h2 id="resultName" style="margin-top: 0; color: #34a853;"></h2>
+  <div id="resultDetails"></div>
+</div>
+
+<script>
+let uploadedImageName = "";
+
+function previewImage(event) {
+  const file = event.target.files[0];
+  if (file) {
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      const preview = document.getElementById('preview');
+      preview.src = e.target.result;
+      preview.style.display = 'block';
+    }
+    reader.readAsDataURL(file);
+    // 画像ファイル名から特徴キーワードを推測用に保持
+    uploadedImageName = file.name.split('.')[0].replace(/[-_]/g, ' ');
+  }
+}
+
+// ② Wikipedia APIを用いたリアルタイムWeb情報検索
+async function searchCharacter() {
+  let query = document.getElementById('featureInput').value.trim();
+  if (!query && uploadedImageName) {
+    query = uploadedImageName; 
+  }
+  
+  if (!query) {
+    alert("特徴を入力するか、画像をアップロードしてください。");
+    return;
+  }
+
+  const loader = document.getElementById('loader');
+  const candidatesArea = document.getElementById('candidatesArea');
+  const candidatesList = document.getElementById('candidatesList');
+  const resultArea = document.getElementById('resultArea');
+
+  loader.style.display = 'block';
+  candidatesArea.style.display = 'none';
+  resultArea.style.display = 'none';
+  candidatesList.innerHTML = '';
+
+  try {
+    // Wikipediaの検索APIを利用
+    const url = `https://ja.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query + " キャラクター")}&format=json&origin=*`;
+    const response = await fetch(url);
+    const data = await response.json();
+    const results = data.query.search;
+
+    loader.style.display = 'none';
+
+    if (results.length === 0) {
+      alert("該当するキャラクター候補が見つかりませんでした。別のキーワードを試してください。");
+      return;
+    }
+
+    // ③ 合致する候補の表示
+    candidatesArea.style.display = 'block';
+    results.slice(0, 3).forEach(item => {
+      const div = document.createElement('div');
+      div.className = 'candidate';
+      div.onclick = () => showDetail(item.title);
+      div.innerHTML = `
+        <div class="candidate-title">${item.title}</div>
+        <div style="font-size: 12px; color: #666; margin-top: 4px;">${item.snippet.replace(/<[^>]*>/g, '')}...</div>
+      `;
+      candidatesList.appendChild(div);
+    });
+
+  } catch (error) {
+    loader.style.display = 'none';
+    alert("検索中にエラーが発生しました。");
+    console.error(error);
+  }
+}
+
+// ④ 詳細情報の抽出と表示
+async function showDetail(title) {
+  const resultArea = document.getElementById('resultArea');
+  const resultName = document.getElementById('resultName');
+  const resultDetails = document.getElementById('resultDetails');
+
+  resultArea.style.display = 'none';
+
+  try {
+    // 選択されたキャラクターのテキスト本文を取得
+    const url = `https://ja.wikipedia.org/w/api.php?action=query&prop=extracts&exintro&explaintext&titles=${encodeURIComponent(title)}&format=json&origin=*`;
+    const response = await fetch(url);
+    const data = await response.json();
+    const pages = data.query.pages;
+    const pageId = Object.keys(pages)[0];
+    const extract = pages[pageId].extract || "詳細情報が見つかりませんでした。";
+
+    // 本文から簡易的に「出演作品」や「作者」に近い部分を強調
+    resultName.innerText = `候補：${title}`;
+    
+    resultDetails.innerHTML = `
+      <p><strong>解説・詳細情報:</strong></p>
+      <p style="font-size: 14px; line-height: 1.6; color: #444;">${extract.substring(0, 300)}...</p>
+      <hr style="border: 0; border-top: 1px solid #eee; margin: 15px 0;">
+      <p style="font-size: 12px; color: #666;">※情報はWikipediaより自動抽出しています。作品名や著作情報の詳細は上記「解説」またはWeb検索をご確認ください。</p>
+    `;
+    
+    resultArea.style.display = 'block';
+    resultArea.scrollIntoView({ behavior: 'smooth' });
+
+  } catch (error) {
+    alert("詳細情報の取得に失敗しました。");
+    console.error(error);
+  }
+}
+</script>
+
+</body>
+</html>
